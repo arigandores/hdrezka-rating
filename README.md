@@ -24,10 +24,19 @@ rating (HD), IMDb, and Kinopoisk / World Art when present, each with its vote co
 | Neutral | not enough data, or an average score | unchanged |
 | Dim | enough data, score < 6.8 | dimmed and desaturated; hover restores |
 
-The badge shows the final score (for 💎 — the average of the sources, which is what earned it;
-for neutral cards it is prefixed with `~`, since there is little data). Under the title there is a line with the source ratings
+The badge shows the final score and the vote count of the biggest source, e.g. `🏆 8.6 · 3.3M`
+(for 💎 the score is the average of the sources, which is what earned it; for neutral cards it is
+prefixed with `~`, since there is little data). Under the title there is a line with the source ratings
 (`HD 8.3 (1.7K) · IMDb 8.7 (169)`), and hovering a card shows the tier and the breakdown.
 All thresholds live in `CONFIG` at the top of `rating.js`.
+
+## Muted countries
+
+Films and series from the countries in `CONFIG.mutedCountries` (India, Turkey, Thailand, the Philippines,
+Indonesia, Pakistan, Iran, Egypt by default) are always dimmed and never highlighted, whatever their score:
+IMDb ratings there are often inflated by mass voting inside the country. The country is read from the card's
+`2026, Индия, Триллеры` line, so this costs no extra requests; their ratings are fetched last and still
+shown on hover. Edit the list to taste.
 
 ## Being gentle with the site
 

@@ -1,7 +1,7 @@
 // Проверка уровней на реальных тайтлах: node --test
 const test = require('node:test');
 const assert = require('node:assert');
-const { evaluate } = require('../rating.js');
+const { evaluate, mutedCountry } = require('../rating.js');
 const fixtures = require('./fixtures.js');
 
 for (const c of fixtures) {
@@ -16,3 +16,14 @@ for (const c of fixtures) {
         });
     }
 }
+
+test('mutedCountry: страна из строки карточки', () => {
+    assert.strictEqual(mutedCountry('2026, Индия, Мелодрамы'), 'Индия');
+    assert.strictEqual(mutedCountry('2026 - ..., Таиланд, Ужасы'), 'Таиланд');
+    assert.strictEqual(mutedCountry('2026, Индонезия, Ужасы'), 'Индонезия');
+    assert.strictEqual(mutedCountry('2026, США, Драмы'), null);
+    assert.strictEqual(mutedCountry('2026 - ..., Корея Южная, Драмы'), null);
+    assert.strictEqual(mutedCountry('2026, Япония, Драмы'), null);
+    assert.strictEqual(mutedCountry(''), null);
+    assert.strictEqual(mutedCountry(undefined), null);
+});

@@ -2,7 +2,7 @@
 // @name         HDrezka rating
 // @author       H1pp0
 // @description  Показывает рейтинг на постере и подсвечивает то, что стоит посмотреть.
-// @version      2.0.0
+// @version      2.1.0
 // @match        *://*.kinopub.me/*
 // @match        *://*.tvhdrezka.com/*
 // @match        *://*.hdrezka.com/*
@@ -55,7 +55,21 @@ const CONFIG = {
     // ей не противоречит (contradiction).
     gem: { rawScore: 7.7, support: 7.5, supportConf: 0.05, contradiction: 6.5, noticeable: 0.1 },
     dim: { score: 6.8 },
+
+    // Страны, чьё кино всегда приглушается и никогда не подсвечивается, какой бы ни была
+    // оценка: у такого кино IMDb часто завышен массовым голосованием внутри страны.
+    // Страна берётся из строки «2026, Индия, Триллеры» на карточке каталога.
+    mutedCountries: ['Индия', 'Турция', 'Таиланд', 'Филиппины', 'Индонезия', 'Пакистан', 'Иран', 'Египет'],
 };
+
+/**
+ * Возвращает страну из списка mutedCountries, если она есть в строке карточки, иначе null.
+ * @param {string} meta  например «2026 - ..., Индия, Мелодрамы»
+ */
+function mutedCountry(meta, cfg = CONFIG) {
+    const parts = String(meta || '').split(',').map(p => p.trim());
+    return parts.find(p => cfg.mutedCountries.includes(p)) || null;
+}
 
 /**
  * @param {Object<string, [number, number]>} rates  { site: [8.1, 1234], imdb: [7.9, 5000], ... }
@@ -304,6 +318,7 @@ function injectStyles() {
 
 function formatCount(n) {
     if (n >= 1e6) return (n / 1e6).toFixed(1).replace('.0', '') + 'M';
+    if (n >= 1e5) return Math.round(n / 1e3) + 'K';
     if (n >= 1e3) return (n / 1e3).toFixed(1).replace('.0', '') + 'K';
     return String(n);
 }
@@ -317,28 +332,46 @@ const TIER_TITLES = {
     dim: 'Ниже среднего',
 };
 
-function badgeText(result) {
-    // 💎 выделен за высокую среднюю оценку источников — её и показываем;
-    // у нейтральных данных мало, отсюда «~».
-    if (result.tier === 'gem') return TIER_ICONS.gem + result.raw.toFixed(1);
-    if (result.tier === 'neutral') return '~' + result.score.toFixed(1);
-    return (TIER_ICONS[result.tier] || '') + result.score.toFixed(1);
+function cardCountryMuted(item) {
+    const meta = item.querySelector('.b-content__inline_item-link > div:not(.hr-sources)');
+    return meta ? mutedCountry(meta.textContent) : null;
+}
+
+function renderMuted(item, country) {
+    item.classList.remove(...TIER_CLASSES);
+    item.classList.add('hr-dim');
+    item.title = `Приглушено: ${country} (список mutedCountries)`;
+}
+
+// Бейдж: «🏆 8.6 · 3.3M» — оценка и число голосов самого крупного источника,
+// чтобы сразу было видно, насколько оценке можно верить.
+function badgeText(result, votes, muted) {
+    let text;
+    if (muted) text = result.score.toFixed(1);
+    // 💎 выделен за высокую среднюю оценку источников — её и показываем.
+    else if (result.tier === 'gem') text = TIER_ICONS.gem + result.raw.toFixed(1);
+    // У нейтральных данных мало, отсюда «~».
+    else if (result.tier === 'neutral') text = '~' + result.score.toFixed(1);
+    else text = (TIER_ICONS[result.tier] || '') + result.score.toFixed(1);
+    return votes ? `${text} · ${formatCount(votes)}` : text;
 }
 
 function render(item, rates) {
     const result = evaluate(rates);
+    const country = cardCountryMuted(item);
     item.classList.remove(...TIER_CLASSES);
-    item.classList.add('hr-' + result.tier);
+    item.classList.add(country ? 'hr-dim' : 'hr-' + result.tier);
 
     const sources = Object.entries(CONFIG.sources)
         .filter(([name]) => rates[name])
         .map(([name, src]) => `${src.label} ${rates[name][0]} (${formatCount(rates[name][1])})`);
 
+    const maxVotes = Math.max(0, ...Object.keys(CONFIG.sources).map(name => rates[name]?.[1] || 0));
     const badge = item.querySelector('.b-content__inline_item-cover span.cat i.entity');
     if (badge) {
         badge.innerText = result.score === null
             ? (rates.site ? `${rates.site[0]} - ${formatCount(rates.site[1])}` : badge.innerText)
-            : badgeText(result);
+            : badgeText(result, maxVotes, !!country);
     }
 
     const link = item.querySelector('.b-content__inline_item-link');
@@ -353,7 +386,7 @@ function render(item, rates) {
     }
 
     item.title = [
-        TIER_TITLES[result.tier],
+        country ? `Приглушено: ${country} (список mutedCountries)` : TIER_TITLES[result.tier],
         result.score === null ? null : `Итоговая оценка: ${result.score.toFixed(2)}`,
         ...sources,
     ].filter(Boolean).join('\n');
@@ -374,13 +407,18 @@ async function main() {
 
     const items = [...document.querySelectorAll('.b-content__inline .b-content__inline_item')];
 
-    // Сначала мгновенно рисуем всё, что есть в кэше, потом по одному догружаем остальное.
+    // Сначала мгновенно рисуем всё, что есть в кэше, и приглушаем кино из mutedCountries,
+    // потом по одному догружаем остальное; приглушённые — в самом конце очереди.
     const pending = [];
+    const mutedPending = [];
     for (const item of items) {
+        const country = cardCountryMuted(item);
         const cached = cacheGet(item.getAttribute('data-id'));
         if (cached) render(item, cached);
+        else if (country) { renderMuted(item, country); mutedPending.push(item); }
         else pending.push(item);
     }
+    pending.push(...mutedPending);
 
     for (const item of pending) {
         if (blocked) break;
@@ -399,7 +437,7 @@ async function main() {
 
 if (typeof window === 'undefined') {
     // Запуск в Node для тестов: test/evaluate.test.js
-    module.exports = { evaluate, CONFIG };
+    module.exports = { evaluate, mutedCountry, CONFIG };
 } else if (document.readyState === 'complete') {
     main();
 } else {

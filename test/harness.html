@@ -38,8 +38,10 @@
         [6, 'Без оценок', 'series', null, null, null, null],
         [7, 'Гангстерленд (с КП)', 'series', 8.17, 15653, 8.4, 153327, 8.22, 194337],
         [8, 'Hot Wheels (с КП)', 'films', 4.28, 160, 6.9, 77, 9.29, 19742],
+        [9, 'Видимость: Заключение (Индия)', 'films', 3.1, 17, 7.4, 12784],
     ];
-    const colors = ['#c0392b', '#2980b9', '#8e44ad', '#16a085', '#d35400', '#2c3e50', '#27ae60', '#f39c12'];
+    const COUNTRIES = { 9: 'Индия' };
+    const colors = ['#c0392b', '#2980b9', '#8e44ad', '#16a085', '#d35400', '#2c3e50', '#27ae60', '#f39c12', '#e67e22'];
 
     const grid = document.getElementById('grid');
     for (const [id, title, type] of CARDS) {
@@ -52,7 +54,7 @@
                 </div>
                 <div class="b-content__inline_item-link">
                     <a href="#">${title}</a>
-                    <div>2026, США, Драмы</div>
+                    <div>2026, ${COUNTRIES[id] || 'США'}, Драмы</div>
                 </div>
             </div>`);
     }
