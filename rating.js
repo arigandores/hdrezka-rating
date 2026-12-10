@@ -114,7 +114,9 @@ function evaluate(rates, cfg = CONFIG) {
 // Загрузка данных
 // ---------------------------------------------------------------------------
 
-const CONCURRENCY = 3;
+// Запросы идут по одному с паузой, как в старой версии: на всплеск запросов
+// сайт отвечает блокировкой IP (403).
+const REQUEST_DELAY_MS = 300;
 const CACHE_TTL_MS = 3 * 24 * 60 * 60 * 1000;
 const CACHE_PREFIX = 'hr-rating:v2:';
 const MAX_RETRIES = 3;
@@ -179,7 +181,8 @@ async function getRates(id) {
         const response = await fetch(url, { credentials: 'same-origin' });
         if (response.ok) {
             const rates = parseQuickContent(await response.text());
-            cacheSet(id, rates);
+            // Пустой ответ (проверка на бота, нет оценок) не кэшируем, чтобы не залипал на 3 дня.
+            if (Object.keys(rates).length) cacheSet(id, rates);
             return rates;
         }
         if (response.status === 403) {
@@ -220,6 +223,7 @@ function injectStyles() {
 
         /* Рамки рисуем внутри обложки: карточка обрезает всё, что снаружи */
         .hr-top .b-content__inline_item-cover::after,
+        .hr-good .b-content__inline_item-cover::after,
         .hr-gem .b-content__inline_item-cover::after {
             content: '';
             position: absolute;
@@ -228,6 +232,7 @@ function injectStyles() {
             z-index: 1;
         }
         .hr-top .b-content__inline_item-cover span.cat,
+        .hr-good .b-content__inline_item-cover span.cat,
         .hr-gem .b-content__inline_item-cover span.cat {
             z-index: 2;
         }
@@ -248,12 +253,15 @@ function injectStyles() {
         }
 
         /* Хорошее: уверенно выше среднего */
+        .hr-good .b-content__inline_item-cover::after {
+            box-shadow: inset 0 0 0 3px #2ecc71;
+        }
         .hr-good .b-content__inline_item-cover span.cat {
-            background-color: #2e9e5b !important;
+            background-color: #27ae60 !important;
         }
         .hr-good .b-content__inline_item-cover span.cat i.entity {
             color: #fff !important;
-            font-size: 15px !important;
+            font-size: 16px !important;
         }
 
         /* Стоит глянуть: голосов пока мало, но оценки высокие */
@@ -304,10 +312,18 @@ const TIER_ICONS = { top: '🏆 ', gem: '💎 ' };
 const TIER_TITLES = {
     top: 'Топ: высокая оценка и много голосов',
     good: 'Хорошее: уверенно выше среднего',
-    gem: 'Стоит глянуть: голосов мало, но оценки высокие',
+    gem: 'Стоит глянуть: данных пока немного, но оценки высокие',
     neutral: 'Недостаточно данных или средняя оценка',
     dim: 'Ниже среднего',
 };
+
+function badgeText(result) {
+    // 💎 выделен за высокую среднюю оценку источников — её и показываем;
+    // у нейтральных данных мало, отсюда «~».
+    if (result.tier === 'gem') return TIER_ICONS.gem + result.raw.toFixed(1);
+    if (result.tier === 'neutral') return '~' + result.score.toFixed(1);
+    return (TIER_ICONS[result.tier] || '') + result.score.toFixed(1);
+}
 
 function render(item, rates) {
     const result = evaluate(rates);
@@ -322,7 +338,7 @@ function render(item, rates) {
     if (badge) {
         badge.innerText = result.score === null
             ? (rates.site ? `${rates.site[0]} - ${formatCount(rates.site[1])}` : badge.innerText)
-            : `${TIER_ICONS[result.tier] || ''}${result.score.toFixed(1)}`;
+            : badgeText(result);
     }
 
     const link = item.querySelector('.b-content__inline_item-link');
@@ -356,20 +372,27 @@ function adBlock() {
 async function main() {
     injectStyles();
 
-    const queue = [...document.querySelectorAll('.b-content__inline .b-content__inline_item')];
-    const worker = async () => {
-        while (queue.length && !blocked) {
-            const item = queue.shift();
-            const id = item.getAttribute('data-id');
-            try {
-                const rates = await getRates(id);
-                if (rates) render(item, rates);
-            } catch (error) {
-                console.error(`[HDrezka rating] ID ${id}: ${error}`);
-            }
+    const items = [...document.querySelectorAll('.b-content__inline .b-content__inline_item')];
+
+    // Сначала мгновенно рисуем всё, что есть в кэше, потом по одному догружаем остальное.
+    const pending = [];
+    for (const item of items) {
+        const cached = cacheGet(item.getAttribute('data-id'));
+        if (cached) render(item, cached);
+        else pending.push(item);
+    }
+
+    for (const item of pending) {
+        if (blocked) break;
+        const id = item.getAttribute('data-id');
+        try {
+            const rates = await getRates(id);
+            if (rates) render(item, rates);
+        } catch (error) {
+            console.error(`[HDrezka rating] ID ${id}: ${error}`);
         }
-    };
-    await Promise.all(Array.from({ length: CONCURRENCY }, worker));
+        await new Promise(resolve => setTimeout(resolve, REQUEST_DELAY_MS));
+    }
 
     adBlock();
 }

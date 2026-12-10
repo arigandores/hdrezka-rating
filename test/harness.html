@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>HDrezka rating — проверка отрисовки</title>
+<!--
+  Локальная проверка rating.js без запросов к сайту: разметка повторяет каталог HDrezka,
+  а fetch подменён ответами в формате quick_content.php.
+  Запуск: python -m http.server 8000 --bind 127.0.0.1 (из корня репозитория),
+  затем открыть http://127.0.0.1:8000/test/harness.html
+-->
+<style>
+    body { background: #0f1a1f; font: 13px Arial, sans-serif; color: #ccc; margin: 20px; }
+    .b-content__inline { display: flex; flex-wrap: wrap; gap: 22px; }
+    .b-content__inline_item { width: 174px; overflow: hidden; }
+    .b-content__inline_item-cover { position: relative; overflow: hidden; height: 262px; background: #222d33; }
+    .b-content__inline_item-cover img { display: block; width: 174px; height: 262px; }
+    .b-content__inline_item-cover span.cat { position: absolute; top: 0; right: 0; padding: 4px 6px; color: #fff; }
+    .b-content__inline_item-cover span.cat.films { background: #00a0b0; }
+    .b-content__inline_item-cover span.cat.series { background: #e04848; }
+    .b-content__inline_item-cover span.cat i.entity { font-style: normal; }
+    .b-content__inline_item-link { padding-top: 8px; }
+    .b-content__inline_item-link > a { color: #2a9fd6; font-weight: bold; font-size: 14px; text-decoration: none; }
+    .b-content__inline_item-link > div { color: #889; font-size: 11px; margin-top: 2px; }
+</style>
+</head>
+<body>
+<div class="b-content__inline" id="grid"></div>
+
+<script>
+    // [id, название, тип, оценка резки, голосов резки, imdb, голосов imdb, кп, голосов кп]
+    const CARDS = [
+        [1, 'Побег из Шоушенка', 'films', 9.61, 18793, 9.3, 3272403],
+        [2, 'Клэйфейс', 'films', 8.14, 3002, 7.4, 71267],
+        [3, 'Счастливые люди', 'series', 8.27, 1667, 8.7, 169],
+        [4, 'Шарль мертв или жив', 'films', 10, 2, 7.2, 820],
+        [5, 'Уличный боец', 'films', 6.35, 2133, 5.8, 35178],
+        [6, 'Без оценок', 'series', null, null, null, null],
+        [7, 'Гангстерленд (с КП)', 'series', 8.17, 15653, 8.4, 153327, 8.22, 194337],
+        [8, 'Hot Wheels (с КП)', 'films', 4.28, 160, 6.9, 77, 9.29, 19742],
+    ];
+    const colors = ['#c0392b', '#2980b9', '#8e44ad', '#16a085', '#d35400', '#2c3e50', '#27ae60', '#f39c12'];
+
+    const grid = document.getElementById('grid');
+    for (const [id, title, type] of CARDS) {
+        const svg = `<svg xmlns='http://www.w3.org/2000/svg' width='174' height='262'><defs><linearGradient id='g' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='${colors[id - 1]}'/><stop offset='1' stop-color='#111'/></linearGradient></defs><rect width='174' height='262' fill='url(#g)'/></svg>`;
+        grid.insertAdjacentHTML('beforeend', `
+            <div class="b-content__inline_item" data-id="${id}">
+                <div class="b-content__inline_item-cover">
+                    <a href="#"><img src="data:image/svg+xml,${encodeURIComponent(svg)}"></a>
+                    <span class="cat ${type}"><i class="entity">${type === 'films' ? 'Фильм' : 'Сериал'}</i><i class="icon"></i></span>
+                </div>
+                <div class="b-content__inline_item-link">
+                    <a href="#">${title}</a>
+                    <div>2026, США, Драмы</div>
+                </div>
+            </div>`);
+    }
+
+    function quickContent(c) {
+        const [, , , site, siteVotes, imdb, imdbVotes, kp, kpVotes] = c;
+        const fmt = n => n.toLocaleString('ru-RU');
+        const siteHtml = site ? `<div class="b-content__bubble_rating"><span class="label">Рейтинг фильма:</span> <b>${site}</b> (${fmt(siteVotes)})</div>` : '';
+        const rates = [
+            imdb ? `<span class="imdb">IMDb: <b>${imdb}</b> (<i>${fmt(imdbVotes)}</i>)</span>` : '',
+            kp ? `<span class="kp">Кинопоиск: <b>${kp}</b> (<i>${fmt(kpVotes)}</i>)</span>` : '',
+        ].join(' ');
+        return `<div class="b-content__bubble_title">${c[1]}</div>${siteHtml}<div class="b-content__bubble_rates">${rates}</div>`;
+    }
+
+    // Чистим кэш скрипта, чтобы каждый запуск шёл через «сеть».
+    Object.keys(localStorage).filter(k => k.startsWith('hr-rating:')).forEach(k => localStorage.removeItem(k));
+
+    window.__requests = [];
+    window.fetch = async (url) => {
+        const id = Number(new URL(url).searchParams.get('id'));
+        window.__requests.push({ id, t: Math.round(performance.now()) });
+        await new Promise(r => setTimeout(r, 50));
+        return new Response(quickContent(CARDS.find(c => c[0] === id)), { status: 200 });
+    };
+</script>
+<script src="../rating.js"></script>
+</body>
+</html>
